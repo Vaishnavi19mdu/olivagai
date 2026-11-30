@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivory: #F5EFE3;
+  --color-ivory-soft: #FAF7F0;
+  --color-forest: #263B35;
+  --color-emerald: #2AAA8A;
+  --color-gold: #FCCF7B;
+  --color-sky: #81D1EC;
+  --color-charcoal: #343A36;
+  --color-rose: #DCA99A;
+  --color-lilac: #B9A8D0;
+
+  --font-serif: var(--font-cormorant), Georgia, serif;
+  --font-tamil: var(--font-noto-tamil), var(--font-noto-sans-tamil), serif;
+  --font-tamil-ui: var(--font-noto-sans-tamil), var(--font-noto-tamil), sans-serif;
+  --font-sans: var(--font-dm-sans), var(--font-noto-sans-tamil), system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: #F5EFE3;
+    color: #263B35;
+    font-family: var(--font-dm-sans), var(--font-noto-sans-tamil), system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    background-color: #F5EFE3;
+    color: #263B35;
+    background-image: radial-gradient(rgba(38, 59, 53, 0.03) 0.75px, transparent 0.75px);
+    background-size: 18px 18px;
+  }
+
+  ::selection {
+    background-color: #FCCF7B;
+    color: #263B35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #olivagai-printable-receipt,
+  #olivagai-printable-receipt * {
+    visibility: visible;
+  }
+  #olivagai-printable-receipt {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 58mm;
+    border: none;
+    box-shadow: none;
+    background: #ffffff;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

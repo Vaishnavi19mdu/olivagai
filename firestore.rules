@@ -1,0 +1,243 @@
+rules_version = '2';
+
+// OliVagai Firestore security rules.
+//
+// Principles
+//  * Default deny: anything not matched below is rejected.
+//  * Roles live in stores/{storeId}/members/{uid}. Clients can create only a
+//    'staff' (pending) or 'customer' membership for themselves; they can never
+//    create or promote an 'owner'. Owners, stores and the public store
+//    directory are provisioned by an administrator with the Admin SDK on a
+//    trusted server (the Admin SDK bypasses these rules), optionally marked
+//    with the custom claim `admin: true`.
+//  * Store data is isolated under stores/{storeId}.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function me() { return request.auth.uid; }
+
+    function memberPath(storeId, uid) {
+      return /databases/$(database)/documents/stores/$(storeId)/members/$(uid);
+    }
+    function activeRole(storeId, role) {
+      return signedIn()
+        && exists(memberPath(storeId, me()))
+        && get(memberPath(storeId, me())).data.status == 'active'
+        && get(memberPath(storeId, me())).data.role == role;
+    }
+    function isOwner(storeId) { return activeRole(storeId, 'owner'); }
+    function isStaff(storeId) { return activeRole(storeId, 'staff'); }
+    function isCustomer(storeId) { return activeRole(storeId, 'customer'); }
+    function isOwnerOrStaff(storeId) { return isOwner(storeId) || isStaff(storeId); }
+
+    function validString(v, maxLen) { return v is string && v.size() > 0 && v.size() <= maxLen; }
+    function validMoney(v) { return (v is int || v is float) && v >= 0 && v < 100000000; }
+    function validCount(v) { return v is int && v >= 0 && v < 1000000; }
+
+    // ---------- public store directory (name/city/status only) ----------
+    // Readable before sign-in because customers choose their store while registering.
+    // Contains no private data. Written by an administrator only.
+    match /storeDirectory/{storeId} {
+      allow get, list: if true;
+      allow write: if false;               // administrator (Admin SDK) only
+    }
+
+    // ---------- staff invitations ----------
+    // Readable only by exact code (no listing). Owners manage their own store's invitations.
+    match /invitations/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && isOwner(request.resource.data.storeId)
+        && request.resource.data.keys().hasOnly(['storeId', 'role', 'status', 'createdBy', 'createdAt'])
+        && request.resource.data.role == 'staff'
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdBy == me()
+        && request.resource.data.createdAt == request.time
+        && code.size() >= 16;               // long, unguessable codes only
+      allow update: if signedIn()
+        && isOwner(resource.data.storeId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['active', 'revoked'];
+      allow delete: if signedIn() && isOwner(resource.data.storeId);
+    }
+
+    // ---------- user profiles ----------
+    match /users/{uid} {
+      // Own profile, or (for an owner reviewing staff) a staff profile belonging to their own store.
+      allow get: if signedIn()
+        && (me() == uid || isAdmin() || (resource.data.role == 'staff' && isOwner(resource.data.storeId)));
+      allow list: if false;
+
+      // Self-registration. Role is fixed here and can never be edited afterwards.
+      allow create: if signedIn()
+        && me() == uid
+        && request.resource.data.keys().hasOnly(
+             ['uid', 'fullName', 'email', 'phone', 'role', 'storeId', 'accountStatus',
+              'customerRef', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(
+             ['uid', 'fullName', 'email', 'phone', 'role', 'storeId', 'accountStatus', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && validString(request.resource.data.fullName, 100)
+        && validString(request.resource.data.phone, 20)
+        && request.resource.data.email == request.auth.token.email.lower()
+        && request.resource.data.role in ['staff', 'customer']
+        && request.resource.data.accountStatus == (request.resource.data.role == 'staff' ? 'pending' : 'active')
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        // the matching membership must be written in the same batch, for the same store and role
+        && getAfter(memberPath(request.resource.data.storeId, uid)).data.role == request.resource.data.role;
+
+      // Users may edit only their name and phone.
+      allow update: if signedIn()
+        && me() == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt'])
+        && validString(request.resource.data.fullName, 100)
+        && validString(request.resource.data.phone, 20)
+        && request.resource.data.updatedAt == request.time;
+
+      // Owners activate a staff member's profile together with their membership.
+      allow update: if signedIn()
+        && resource.data.role == 'staff'
+        && isOwner(resource.data.storeId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['accountStatus', 'updatedAt'])
+        && request.resource.data.accountStatus in ['active', 'suspended']
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ---------- stores ----------
+    match /stores/{storeId} {
+      allow get: if signedIn() && (isOwnerOrStaff(storeId) || isCustomer(storeId) || isAdmin());
+      allow list: if false;
+      // Owners may edit descriptive fields only. Creating stores / changing ownerUid is administrator-only.
+      allow update: if signedIn()
+        && isOwner(storeId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'address', 'city']);
+      allow create, delete: if false;
+
+      // ----- membership -----
+      match /members/{uid} {
+        allow get: if signedIn() && (me() == uid || isOwner(storeId) || isAdmin());
+        allow list: if signedIn() && (isOwner(storeId) || isAdmin());
+
+        // A person can create only their own pending-staff or active-customer membership.
+        allow create: if signedIn()
+          && me() == uid
+          && request.resource.data.keys().hasOnly(['uid', 'role', 'status', 'joinedAt', 'invitationCode'])
+          && request.resource.data.keys().hasAll(['uid', 'role', 'status', 'joinedAt'])
+          && request.resource.data.uid == uid
+          && request.resource.data.joinedAt == request.time
+          && exists(/databases/$(database)/documents/storeDirectory/$(storeId))
+          && get(/databases/$(database)/documents/storeDirectory/$(storeId)).data.status == 'active'
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.storeId == storeId
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.role == request.resource.data.role
+          && (
+            (request.resource.data.role == 'customer'
+              && request.resource.data.status == 'active'
+              && !('invitationCode' in request.resource.data))
+            ||
+            (request.resource.data.role == 'staff'
+              && request.resource.data.status == 'pending'
+              && request.resource.data.invitationCode is string
+              && get(/databases/$(database)/documents/invitations/$(request.resource.data.invitationCode)).data.storeId == storeId
+              && get(/databases/$(database)/documents/invitations/$(request.resource.data.invitationCode)).data.status == 'active'
+              && get(/databases/$(database)/documents/invitations/$(request.resource.data.invitationCode)).data.role == 'staff')
+          );
+
+        // Owners approve/suspend staff and customers. Roles and the owner record cannot change.
+        allow update: if signedIn()
+          && isOwner(storeId)
+          && resource.data.role in ['staff', 'customer']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['active', 'suspended'];
+
+        allow delete: if false;
+      }
+
+      // ----- inventory (operational: owner + staff) -----
+      match /inventory/{productId} {
+        allow get, list: if isOwnerOrStaff(storeId);
+        allow create: if isOwner(storeId)
+          && validString(request.resource.data.name, 120)
+          && validCount(request.resource.data.quantity)
+          && validCount(request.resource.data.reorderLevel)
+          && validMoney(request.resource.data.unitPrice)
+          && request.resource.data.updatedAt == request.time;
+        allow update: if (isOwner(storeId)
+              && validCount(request.resource.data.quantity)
+              && validMoney(request.resource.data.unitPrice)
+              && request.resource.data.updatedAt == request.time)
+          || (isStaff(storeId)
+              // staff can adjust stock levels only
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt'])
+              && validCount(request.resource.data.quantity)
+              && request.resource.data.updatedAt == request.time);
+        allow delete: if isOwner(storeId);
+      }
+
+      // ----- transactions (append-only ledger) -----
+      match /transactions/{transactionId} {
+        allow get, list: if isOwnerOrStaff(storeId)
+          || (isCustomer(storeId) && resource.data.customerId == me());
+        allow create: if isOwnerOrStaff(storeId)
+          && request.resource.data.staffUid == me()
+          && validMoney(request.resource.data.total)
+          && validMoney(request.resource.data.subtotal)
+          && validMoney(request.resource.data.tax)
+          && request.resource.data.items is list
+          && request.resource.data.items.size() > 0
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // ----- customer ledger (document id = the customer's uid) -----
+      match /customers/{customerId} {
+        allow get: if isOwnerOrStaff(storeId) || (isCustomer(storeId) && customerId == me());
+        allow list: if isOwnerOrStaff(storeId);
+        allow create, update: if isOwnerOrStaff(storeId)
+          && validString(request.resource.data.name, 100)
+          && validMoney(request.resource.data.outstandingBalance)
+          && validCount(request.resource.data.loyaltyPoints);
+        allow delete: if isOwner(storeId);
+      }
+
+      // ----- repayments (append-only) -----
+      match /repayments/{repaymentId} {
+        allow get, list: if isOwnerOrStaff(storeId)
+          || (isCustomer(storeId) && resource.data.customerId == me());
+        allow create: if isOwnerOrStaff(storeId)
+          && validMoney(request.resource.data.amount)
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // ----- notifications -----
+      match /notifications/{notificationId} {
+        allow get, list: if isOwnerOrStaff(storeId)
+          && (resource.data.targetRole == 'all' || resource.data.targetRole == (isOwner(storeId) ? 'owner' : 'staff'));
+        allow create: if isOwnerOrStaff(storeId)
+          && validString(request.resource.data.title, 200)
+          && request.resource.data.targetRole in ['all', 'owner', 'staff']
+          && request.resource.data.createdAt == request.time;
+        allow update: if isOwnerOrStaff(storeId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+        allow delete: if isOwner(storeId);
+      }
+
+      // ----- owner-only business intelligence -----
+      match /analytics/{docId} {
+        allow read, write: if isOwner(storeId);
+      }
+    }
+
+    // ---------- everything else: denied ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

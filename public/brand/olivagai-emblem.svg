@@ -1,0 +1,13 @@
+<svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="120" height="120" rx="24" fill="#F5EFE3"/>
+  <path d="M 27 45 C 27 32, 41 27, 50.5 22 C 55 19.6, 58 16.5, 60 13.5 C 62 16.5, 65 19.6, 69.5 22 C 79 27, 93 32, 93 45" stroke="#263B35" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 60 24.5 C 62.6 28.2, 63.4 31.2, 60 34.8 C 56.6 31.2, 57.4 28.2, 60 24.5 Z" fill="#FCCF7B" stroke="#263B35" stroke-width="1.2"/>
+  <path d="M 23 45 L 97 45 L 97 49.5 Q 84.7 59.5, 72.3 49.5 Q 60 59.5, 47.7 49.5 Q 35.3 59.5, 23 49.5 Z" fill="rgba(42, 170, 138, 0.12)"/>
+  <path d="M 20 45 L 100 45" stroke="#263B35" stroke-width="4.0" stroke-linecap="round"/>
+  <path d="M 23 45 L 23 49.5 Q 35.3 59, 47.7 49.5 Q 60 59, 72.3 49.5 Q 84.7 59, 97 49.5 L 97 45" stroke="#263B35" stroke-width="4.0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 27 53.5 L 27 96" stroke="#263B35" stroke-width="4.4" stroke-linecap="round"/>
+  <path d="M 93 53.5 L 93 96" stroke="#263B35" stroke-width="4.4" stroke-linecap="round"/>
+  <path d="M 19 96 L 101 96" stroke="#263B35" stroke-width="4.4" stroke-linecap="round"/>
+  <path d="M 35.5 75.5 C 39.5 75.5, 41 67, 45 67 C 49 67, 50.2 83.5, 53.8 83.5 C 57 83.5, 57.8 60, 60 60 C 62.2 60, 63 83.5, 66.2 83.5 C 69.8 83.5, 71 67, 75 67 C 79 67, 80.5 75.5, 84.5 75.5" stroke="#2AAA8A" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 46.5 89.2 Q 60 85 73.5 89.2" stroke="#81D1EC" stroke-width="3.0" stroke-linecap="round"/>
+</svg>
